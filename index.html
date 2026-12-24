@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>بوابة مؤسسة عاملين بني حشيش</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --primary: #1e3a5f;
+      --accent: #0f766e;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --danger: #dc2626;
+      --border: #cbd5e1;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    .container { max-width: 960px; margin: 0 auto; padding: 16px; }
+    header {
+      background: var(--primary); color: #fff; padding: 16px;
+      border-radius: 12px; margin-bottom: 16px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+    }
+    header h1 { margin: 0; font-size: 1.25rem; }
+    .card {
+      background: var(--card); border-radius: 12px; padding: 20px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 16px;
+      border: 1px solid var(--border);
+    }
+    .form-group { margin-bottom: 14px; }
+    label { display: block; margin-bottom: 6px; font-weight: 600; font-size: 0.9rem; }
+    input, select, button {
+      width: 100%; padding: 11px 12px; border-radius: 8px;
+      border: 1px solid var(--border); font-size: 0.95rem;
+    }
+    button {
+      background: var(--primary); color: #fff; border: none;
+      font-weight: 600; cursor: pointer; transition: 0.2s;
+    }
+    button:hover { opacity: 0.92; }
+    button.secondary { background: var(--accent); }
+    button.danger { background: var(--danger); width: auto; padding: 8px 14px; }
+    .hidden { display: none !important; }
+    .msg { padding: 10px 12px; border-radius: 8px; margin-top: 10px; font-size: 0.9rem; }
+    .msg.error { background: #fee2e2; color: #991b1b; }
+    .msg.success { background: #dcfce7; color: #166534; }
+    .badge {
+      display: inline-block; padding: 4px 10px; border-radius: 99px;
+      font-size: 0.8rem; font-weight: 600; background: #e0f2fe; color: #0369a1;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>بوابة مؤسسة عاملين بني حشيش</h1>
+        <small>بوابة الاستعلام الإلكتروني عن بيانات العاملين</small>
+      </div>
+      <div id="userBar" class="hidden">
+        <span id="userRoleBadge" class="badge"></span>
+        <button class="danger" onclick="logout()">خروج</button>
+      </div>
+    </header>
+
+    <!-- شاشة تسجيل الدخول -->
+    <div id="loginView" class="card" style="max-width:440px; margin:32px auto;">
+      <h2 style="margin-top:0;">تسجيل الدخول</h2>
+      <div class="form-group">
+        <label>البريد الإلكتروني</label>
+        <input type="email" id="emailInput" placeholder="example@gmail.com" />
+      </div>
+      <div class="form-group">
+        <label>كلمة المرور</label>
+        <input type="password" id="passwordInput" placeholder="••••••••" />
+      </div>
+      <button onclick="login()">دخول</button>
+      <div id="loginMsg"></div>
+    </div>
+
+    <!-- لوحة المدير -->
+    <div id="adminView" class="hidden">
+      <div class="card">
+        <h2 style="margin-top:0;">لوحة تحكم المدير</h2>
+        <p style="color:var(--muted);">مرحبًا بك يا أديب، تم التحقق من صلاحية <strong>admin</strong> بنجاح. يمكنك هنا عرض وإدارة سجلات الموظفين.</p>
+        <button class="secondary" onclick="loadEmployees()">تحديث قائمة الموظفين</button>
+        <div id="employeesList" style="margin-top:16px; overflow-x:auto;"></div>
+      </div>
+    </div>
+
+    <!-- لوحة الموظف -->
+    <div id="employeeView" class="hidden">
+      <div class="card">
+        <h2 style="margin-top:0;">ملفي الوظيفي</h2>
+        <div id="employeeProfile"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://qlcebcbtwploiauudrpl.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_03LuV-CbcP1CUxw20dgFhw_liIX3soS';
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    function showMsg(elId, text, type = 'error') {
+      document.getElementById(elId).innerHTML = `<div class="msg ${type}">${text}</div>`;
+    }
+
+    async function checkSession() {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) {
+        document.getElementById('loginView').classList.remove('hidden');
+        document.getElementById('adminView').classList.add('hidden');
+        document.getElementById('employeeView').classList.add('hidden');
+        document.getElementById('userBar').classList.add('hidden');
+        return;
+      }
+
+      const role = session.user.app_metadata?.role || 'employee';
+      document.getElementById('loginView').classList.add('hidden');
+      document.getElementById('userBar').classList.remove('hidden');
+      document.getElementById('userRoleBadge').textContent = role === 'admin' ? 'مدير النظام' : 'موظف';
+
+      if (role === 'admin') {
+        document.getElementById('adminView').classList.remove('hidden');
+        loadEmployees();
+      } else {
+        document.getElementById('employeeView').classList.remove('hidden');
+        loadMyProfile(session.user.id);
+      }
+    }
+
+    async function login() {
+      const email = document.getElementById('emailInput').value.trim();
+      const password = document.getElementById('passwordInput').value;
+      if (!email || !password) return showMsg('loginMsg', 'أدخل البريد الإلكتروني وكلمة المرور');
+
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) return showMsg('loginMsg', 'خطأ في الدخول: ' + error.message);
+
+      document.getElementById('loginMsg').innerHTML = '';
+      checkSession();
+    }
+
+    async function logout() {
+      await sb.auth.signOut();
+      checkSession();
+    }
+
+    async function loadEmployees() {
+      const box = document.getElementById('employeesList');
+      box.innerHTML = 'جاري التحميل...';
+      const { data, error } = await sb.from('employees').select('*').order('created_at', { ascending: false });
+      if (error) {
+        box.innerHTML = `<div class="msg error">تعذر جلب الموظفين: ${error.message}</div>`;
+        return;
+      }
+      if (!data || data.length === 0) {
+        box.innerHTML = '<div class="msg success">الاتصال بقاعدة البيانات ناجح! لا يوجد موظفون مضافون بعد.</div>';
+        return;
+      }
+      let html = '<table style="width:100%; border-collapse:collapse; font-size:0.9rem;">';
+      html += '<tr style="background:#f8fafc; border-bottom:1px solid #cbd5e1;"><th style="padding:8px; text-align:right;">الاسم</th><th style="padding:8px; text-align:right;">الحالة</th></tr>';
+      data.forEach(emp => {
+        html += `<tr style="border-bottom:1px solid #e2e8f0;"><td style="padding:8px;">${emp.full_name || emp.name || '-'}</td><td style="padding:8px;">${emp.is_active ? 'نشط' : 'موقوف'}</td></tr>`;
+      });
+      html += '</table>';
+      box.innerHTML = html;
+    }
+
+    async function loadMyProfile(uid) {
+      const box = document.getElementById('employeeProfile');
+      const { data, error } = await sb.from('employees').select('*').eq('auth_user_id', uid).single();
+      if (error || !data) {
+        box.innerHTML = '<div class="msg error">لا يوجد سجل موظف مرتبط بهذا الحساب بعد.</div>';
+        return;
+      }
+      box.innerHTML = `<p><strong>الاسم:</strong> ${data.full_name || data.name || '-'}</p>`;
+    }
+
+    checkSession();
+  </script>
+</body>
+</html>
